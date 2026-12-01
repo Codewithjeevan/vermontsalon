@@ -382,10 +382,8 @@ class Report extends Cl_Controller {
             $data['saleReport'] = $this->Report_model->combinedSummaryReport($start_date, $end_date, $outlet_id);
         }
 
-        $data['payment_methods'] = $this->Common_model->getAllPaymentMethods();
-
         $data['main_content'] = $this->load->view('report/combinedSummaryReport', $data, TRUE);
-        $data['page_title'] = "Accountent Sales Report";
+        $data['page_title'] = lang('audit_sales_report');
         $this->load->view('userHome', $data);
     }
 

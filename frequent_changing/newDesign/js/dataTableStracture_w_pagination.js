@@ -63,6 +63,9 @@ jqry(function () {
                         'th, td { border: 1px solid #dddddd; padding: 8px; text-align: center; }'+ 
                         'tr:last-child td { font-weight: bold;color: #000; }' 
                         ;
+                if (jqry('#datatable').data('export-orientation') === 'landscape') {
+                    css += '@page { size: A4 landscape; }';
+                }
                 var head = win.document.head || win.document.getElementsByTagName('head')[0];
                 var style = win.document.createElement('style');
 
@@ -163,6 +166,7 @@ jqry(function () {
                 text: '<span style="display: flex; align-items-center; gap: 8px;"><iconify-icon icon="teenyicons:pdf-outline" width="16"></iconify-icon> ' + pdf_db + '</span>',
                 titleAttr: "PDF",
                 title: export_header ? '' : '*',
+                orientation: jqry('#datatable').data('export-orientation') || 'portrait',
                 customize: function (doc) {
                     if (export_header) {
                         doc.content.splice(0, 0, {

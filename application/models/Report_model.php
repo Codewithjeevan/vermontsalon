@@ -995,10 +995,12 @@ class Report_model extends CI_Model {
 
 
 
-   public function summarySaleReport($startDate, $endDate, $outlet_id = '')
+   public function summarySaleReport($startDate, $endDate, $outlet_id = '', $payment_methods = null)
    {
         $company_id      = $this->session->userdata('company_id');
-        $payment_methods = $this->Common_model->getAllPaymentMethods();
+        if ($payment_methods === null) {
+            $payment_methods = $this->Common_model->getAllPaymentMethods();
+        }
 
         $pivotSelect = ['sale_id'];
         foreach ($payment_methods as $method) {
@@ -1022,6 +1024,8 @@ class Report_model extends CI_Model {
             'SUM(s.total_payable)         AS total_payable',
             'SUM(s.total_discount_amount) AS total_discount_amount',
             'SUM(s.vat) AS total_vat',
+            'SUM(CASE WHEN COALESCE(s.vat, 0) = 0 THEN COALESCE(s.total_payable, 0) ELSE 0 END) AS no_vat_sub_total',
+            'SUM(CASE WHEN COALESCE(s.vat, 0) > 0 THEN COALESCE(s.total_payable, 0) - s.vat ELSE 0 END) AS sub_total',
             "COALESCE(
             GROUP_CONCAT(s.sale_vat_objects SEPARATOR '|||'),
             ''
@@ -1091,6 +1095,8 @@ class Report_model extends CI_Model {
             SUM(s.price) AS total_payable,
             SUM(s.discount) AS total_discount_amount,
             SUM(s.tax_amt) AS total_vat,
+            SUM(CASE WHEN COALESCE(s.tax_amt, 0) = 0 THEN COALESCE(s.price, 0) ELSE 0 END) AS no_vat_sub_total,
+            SUM(CASE WHEN COALESCE(s.tax_amt, 0) > 0 THEN COALESCE(s.price, 0) - s.tax_amt ELSE 0 END) AS sub_total,
             COALESCE(GROUP_CONCAT(s.vat_obj SEPARATOR '|||'), '') AS sale_vat_objects_grouped,
             $pmSelectSQL
         ";
@@ -1233,7 +1239,7 @@ class Report_model extends CI_Model {
             FROM package_sale_cancelation psc
             JOIN package_sale ps ON ps.id = psc.package_sale_id
             WHERE ps.del_status='Live'
-            GROUP BY DATE(created_at)
+            GROUP BY DATE(psc.created_at)
         ) pc ON pc.date = d.sale_date
 
 
@@ -1282,12 +1288,17 @@ class Report_model extends CI_Model {
     /**
      * combinedSummaryReport
      * Merges summarySaleReport + summarySalePackageReport by date
-     * and sums Cash, Card, total_payable, discount, VAT per day.
+     * and sums the accountant report's payments, VAT bases and totals per day.
      */
     public function combinedSummaryReport($startDate, $endDate, $outlet_id = '')
     {
-        // Fetch all dynamic payment methods from DB
-        $payment_methods = $this->Common_model->getAllPaymentMethods();
+        // Keep the revised report's columns stable, including historical payments
+        // whose payment method may no longer be enabled.
+        $payment_methods = [
+            (object)['name' => 'Groupon'],
+            (object)['name' => 'Cash'],
+            (object)['name' => 'Card'],
+        ];
 
         // Build list of payment field names (e.g. total_cash_amount, total_card_amount, total_groupon_amount...)
         $paymentFields = [];
@@ -1297,7 +1308,7 @@ class Report_model extends CI_Model {
         }
 
         // Fetch both reports
-        $salesData   = $this->summarySaleReport($startDate, $endDate, $outlet_id);
+        $salesData   = $this->summarySaleReport($startDate, $endDate, $outlet_id, $payment_methods);
         $packageData = $this->summarySalePackageReport($startDate, $endDate, $outlet_id);
 
         $merged = [];
@@ -1311,6 +1322,8 @@ class Report_model extends CI_Model {
                     'total_payable'          => 0,
                     'total_discount_amount'  => 0,
                     'total_vat'              => 0,
+                    'no_vat_sub_total'       => 0,
+                    'sub_total'              => 0,
                 ];
                 // Initialize all payment fields to 0
                 foreach ($paymentFields as $f) {
@@ -1321,6 +1334,8 @@ class Report_model extends CI_Model {
             $merged[$date]->total_payable         += floatval(@$row->total_payable);
             $merged[$date]->total_discount_amount += floatval(@$row->total_discount_amount);
             $merged[$date]->total_vat             += floatval(@$row->total_vat);
+            $merged[$date]->no_vat_sub_total      += floatval($row->no_vat_sub_total ?? 0);
+            $merged[$date]->sub_total             += floatval($row->sub_total ?? 0);
 
             // Sum every payment field that exists on this row
             foreach ($paymentFields as $f) {

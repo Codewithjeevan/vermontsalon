@@ -1,13 +1,31 @@
 <input type="hidden" value="<?php echo lang('The_date_field_is_required');?>" id="The_date_field_is_required">
 <link rel="stylesheet" href="<?php echo base_url(); ?>frequent_changing/css/report.css">
+<?php
+    $outlet_info = !empty($outlet_id) ? getOutletInfoById($outlet_id) : null;
+    $branch_name = $outlet_info ? $outlet_info->outlet_name : 'ALL BRANCHES';
+    $report_heading = lang('accountent_sales_report') . ' (' . $branch_name . ')';
+    $report_columns = [
+        'total_payable' => [lang('total_bill_amt')],
+        'total_discount_amount' => [lang('discount_amount')],
+        'total_groupon_amount' => ['Total Groupon Amt'],
+        'total_cash_amount' => ['Total Cash Amt'],
+        'total_card_amount' => ['Total Card Amt'],
+        'no_vat_sub_total' => ['0% VAT Amount', 'Service'],
+        'sub_total' => ['5% Amount Service', 'Tax Excld'],
+        'total_vat' => [lang('vat_amount')],
+    ];
+?>
 <style>
     .dataTable thead tr th:last-child,
     .dataTable tbody tr td:last-child
     {
         text-align: center !important;
     }
+    .accountant-sales-report .bottom-line td {
+        font-weight: 600 !important;
+    }
 </style>
-<div class="main-content-wrapper">
+<div class="main-content-wrapper accountant-sales-report">
 
     <section class="content-header">
         <div class="row justify-content-between">
@@ -23,34 +41,8 @@
         <!-- Report Header Start -->
         <div class="report_header">
             <h3 class="company_name">
-                <?php echo escape_output($this->session->userdata('business_name'));?> 
+                <?php echo escape_output($report_heading); ?>
             </h3>
-            <h5 class="outlet_info">
-                <strong>Audit Sales Report</strong>
-            </h5>
-            <?php if(isset($outlet_id)  && $outlet_id){
-                $outlet_info = getOutletInfoById($outlet_id); 
-            }?>
-            <h5 class="outlet_info">
-                <?php if(isset($outlet_id) && $outlet_id){ ?>
-                    <strong><?php echo lang('outlet'); ?>: </strong> <?= escape_output($outlet_info->outlet_name); ?>
-                <?php }?>
-            </h5>
-            <h5 class="outlet_info ">
-                <?php if(isset($outlet_id)  && $outlet_id){ ?>
-                    <strong><?php echo lang('address'); ?>: </strong> <?= escape_output($outlet_info->address); ?>
-                <?php } ?>
-            </h5>
-            <h5 class="outlet_info">
-                <?php if(isset($outlet_id)  && $outlet_id){ ?>
-                    <strong><?php echo lang('email'); ?>: </strong> <?= escape_output($outlet_info->email); ?>
-                <?php } ?>
-            </h5>
-            <h5 class="outlet_info">
-                <?php if(isset($outlet_id)  && $outlet_id){ ?>
-                    <strong><?php echo lang('phone'); ?>: </strong> <?= escape_output($outlet_info->phone); ?>
-                <?php } ?>
-            </h5>
             <?php if(isset($start_date) && $start_date != '' && $start_date != '1970-01-01' || isset($end_date) && $end_date != '' && $end_date != '1970-01-01'){ ?>
             <h5 class="outlet_info">
                 <strong><?php echo lang('date');?>:</strong>
@@ -74,72 +66,47 @@
             </h5>
         </div>
         <!-- Report Header End -->
+        <div class="export_report_header d-none">
+            <div><?php echo escape_output($report_heading); ?></div>
+        </div>
         <div class="table-box">
             <!-- /.box-header -->
             <div class="table-responsive">
-            <input type="hidden" class="datatable_name"  data-filter="yes" data-title="Audit Sales Report" data-id_name="datatable">
-                <table id="datatable" class="table table-bordered table-striped" data-report-header=".report_header">
+            <input type="hidden" class="datatable_name" data-filter="yes" data-title="<?php echo escape_output($report_heading); ?>" data-id_name="datatable">
+                <table id="datatable" class="table table-bordered table-striped" data-report-header=".report_header" data-export-header=".export_report_header" data-export-orientation="landscape">
                     <thead>
                         <tr>
-                            <th><?php echo lang('date_and_time'); ?></th>
-                            <th class="text-center"><?php echo lang('total_bill_amt'); ?></th>
-                            <th class="text-center"><?php echo lang('discount_amount'); ?></th>
-
-                            <?php foreach($payment_methods as $method): ?>
-                                <th class="text-center">Total <?= $method->name ?> Amt</th>
+                            <th><?php echo lang('date'); ?></th>
+                            <?php foreach ($report_columns as $heading_lines): ?>
+                                <th class="text-center"><?php echo implode('<br>', array_map('escape_output', $heading_lines)); ?></th>
                             <?php endforeach; ?>
-
-                            <th class="text-center"><?php echo lang('vat_amount'); ?></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php 
-                        $totalPayable = 0;
-                        $disAmount = 0;
-                        $totalTax = 0;
-                        $totals = []; // dynamic totals by payment type
+                        $totals = array_fill_keys(array_keys($report_columns), 0);
 
                         if (isset($saleReport)):
                             foreach ($saleReport as $value):
-                                $totalPayable += $value->total_payable;
-                                $disAmount += $value->total_discount_amount;
-                                $totalTax += @$value->total_vat;
                         ?>
                             <tr>
                                 <td><?= date('d-m-Y', strtotime($value->sale_date)) ?></td>
-                                <td class="text-center"><?= getAmtCustom($value->total_payable) ?></td>
-                                <td class="text-center"><?= getAmtCustom($value->total_discount_amount) ?></td>
-
-                                <?php foreach ($payment_methods as $method): 
-                                    $field = 'total_' . strtolower(str_replace(' ', '_', $method->name)) . '_amount';
-                                    $field = preg_replace('/[^a-z0-9_]/', '', $field); // sanitize
-                                    $amt = isset($value->$field) ? $value->$field : 0;
-                                    if (!isset($totals[$field])) $totals[$field] = 0;
+                                <?php foreach ($report_columns as $field => $heading_lines):
+                                    $amt = (float)($value->$field ?? 0);
                                     $totals[$field] += $amt;
                                 ?>
                                     <td class="text-center"><?= getAmtCustom($amt) ?></td>
                                 <?php endforeach; ?>
-
-                                <td class="text-center"><?= getAmtCustom($value->total_vat) ?></td>
                             </tr>
                         <?php 
                             endforeach;
                         endif;
                         ?>
-                            <tr>
-                                <th class="text-right"><?php echo lang('total'); ?></th>
-                                <th class="text-center"><?= getAmtCustom($totalPayable) ?></th>
-                                <th class="text-center"><?= getAmtCustom($disAmount) ?></th>
-
-                                <?php foreach ($payment_methods as $method): 
-                                    $field = 'total_' . strtolower(str_replace(' ', '_', $method->name)) . '_amount';
-                                    $field = preg_replace('/[^a-z0-9_]/', '', $field);
-                                    $amt = isset($totals[$field]) ? $totals[$field] : 0;
-                                ?>
-                                    <th class="text-center"><?= getAmtCustom($amt) ?></th>
+                            <tr class="bottom-line">
+                                <td class="text-right"><?php echo lang('total'); ?></td>
+                                <?php foreach ($totals as $amt): ?>
+                                    <td class="text-center"><?= getAmtCustom($amt) ?></td>
                                 <?php endforeach; ?>
-
-                                <th class="text-center"><?= getAmtCustom($totalTax) ?></th>
                             </tr> 
                         </tbody>
 
