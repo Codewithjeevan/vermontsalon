@@ -43,6 +43,7 @@ if($wl){
 }
 $s_status = ((defined('FCCPATH') && FCCPATH) ? FCCPATH : '');
 $company_short_name =  $getCompanyInfo->short_name;
+$current_month_sale_edits_only = $this->Sale_model->currentMonthSaleEditsOnly();
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -621,7 +622,8 @@ $company_short_name =  $getCompanyInfo->short_name;
                                 <div class="customer_pannel">
                                     <select id="walk_in_customer"  class="customer_data" tabindex="2">
                                     </select>
-                                    <input type="hidden" name="old_sale_id" id="old_sale_id" value="<?php echo isset($sale_id) && $sale_id ? $sale_id : ''; ?>">
+                                    <input type="hidden" name="old_sale_id" id="old_sale_id" value="<?php echo isset($sale_id) && $sale_id ? $sale_id : ''; ?>"
+                                        data-sale-date="<?=escape_output($sale_item->sale_date ?? '')?>">
                                 </div>
                             </div>
                             <div id="edit_add_customer_button_section">
@@ -1784,7 +1786,10 @@ $company_short_name =  $getCompanyInfo->short_name;
                         <div class="button_holder hold_sale_right_bottom">
                             <button id="last_ten_print_invoice_button" class="bg__grey"><?php echo lang('print_invoice'); ?></button>
                             <button id="last_ten_print_challan_button" class="bg__grey"><?php echo lang('print_challan'); ?></button>
-                            <button id="last_ten_sales_edit_buttons" class="bg_hold"><?php echo lang('edit'); ?></button>
+                            <button id="last_ten_sales_edit_buttons" class="bg_hold"
+                                data-current-month-only="<?=(int) $current_month_sale_edits_only?>"
+                                data-time-zone="<?=escape_output(date_default_timezone_get())?>"
+                                <?= $current_month_sale_edits_only ? 'style="display:none"' : '' ?>><?php echo lang('edit'); ?></button>
                             <button id="last_ten_delete_button" class="bg__red"><?php echo lang('delete'); ?></button>
                         </div>
                     </div>

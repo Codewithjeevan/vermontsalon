@@ -79,40 +79,27 @@ class Role extends Cl_Controller {
                 $role_info['role_name'] = htmlspecialcharscustom($this->input->post($this->security->xss_clean('role_name')));
                 $role_info['company_id'] = $this->session->userdata('company_id');
                 $role_info['user_id'] = $this->session->userdata('user_id');
+                $this->db->trans_start();
                 if ($id == "") {
                     $role_info['added_date'] = date('Y-m-d H:i:s');
-                    $access_id = $this->input->post($this->security->xss_clean('access_id'));
                     $role_id = $this->Common_model->insertInformation($role_info, "tbl_roles");
-                    $access_id = ($this->input->post($this->security->xss_clean('access_id')));
-                    if($access_id){
-                        for($i=0;$i<sizeof($access_id);$i++){
-                            $original_value = explode('|',$access_id[$i]);
-                            $data = array();
-                            $data['role_id'] = $role_id;
-                            $data['access_parent_id'] = $original_value[0];
-                            $data['access_child_id'] = $original_value[1];
-                            $this->Common_model->insertInformation($data, "tbl_role_access");
-                        }
-                    }
-                    $this->session->set_flashdata('exception',  lang('insertion_success'));
                 } else {
+                    $role_id = $id;
                     $this->Common_model->updateInformation($role_info, $id, "tbl_roles");
-                    // This is array type data thats why we skip scape
-                    $access_id = ($this->input->post($this->security->xss_clean('access_id')));
-                    if($access_id){
-                        //delete previous access before add
-                        $this->Common_model->deleteCustomRow($id,"role_id","tbl_role_access");
-                        for($i=0; $i<sizeof($access_id); $i++){
-                            $original_value = explode('|',$access_id[$i]);
-                            $data = array();
-                            $data['role_id'] = $id;
-                            $data['access_parent_id'] = $original_value[0];
-                            $data['access_child_id'] = $original_value[1];
-                            $this->Common_model->insertInformation($data, "tbl_role_access");
-                        }
-                    }
-                    $this->session->set_flashdata('exception', lang('update_success'));
+                    $this->Common_model->deleteCustomRow($id, "role_id", "tbl_role_access");
                 }
+                foreach ((array) $this->input->post('access_id') as $access) {
+                    list($parent_id, $child_id) = explode('|', $access);
+                    $this->Common_model->insertInformation([
+                        'role_id' => $role_id,
+                        'access_parent_id' => $parent_id,
+                        'access_child_id' => $child_id
+                    ], 'tbl_role_access');
+                }
+                if (!$this->db->trans_complete()) {
+                    show_error(lang('Something_went_wrong'));
+                }
+                $this->session->set_flashdata('exception', lang($id == "" ? 'insertion_success' : 'update_success'));
                 if($add_more == 'add_more'){
                     redirect('Role/addEditRole');
                 }else{
@@ -141,7 +128,7 @@ class Role extends Cl_Controller {
                         $selected_modules_arr[] = $value->access_child_id;
                     }
                     $data['selected_modules_arr'] = $selected_modules_arr;
-                    $data['main_content'] = $this->load->view('user/editRole', $data, TRUE);
+                    $data['main_content'] = $this->load->view('role/editRole', $data, TRUE);
                     $this->load->view('userHome', $data);
                 }
             }

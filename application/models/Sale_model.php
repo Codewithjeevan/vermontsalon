@@ -16,6 +16,46 @@
  */
 class Sale_model extends CI_Model {
 
+  private $currentMonthSaleEditsOnly;
+
+  public function currentMonthSaleEditsOnly() {
+    if ($this->currentMonthSaleEditsOnly === null) {
+      $this->currentMonthSaleEditsOnly = $this->db
+        ->join('tbl_access a', 'a.id = ra.access_child_id AND a.parent_id = ra.access_parent_id')
+        ->where('ra.role_id', $this->session->userdata('role'))
+        ->where('a.parent_id', 138)
+        ->where('a.function_name', 'limit_sale_edits_to_current_month')
+        ->where('a.del_status', 'Live')
+        ->where('ra.del_status', 'Live')
+        ->count_all_results('tbl_role_access ra') > 0;
+    }
+    return $this->currentMonthSaleEditsOnly;
+  }
+
+  public function editableSaleMonth($sale_date) {
+    return $this->currentMonthSaleEditsOnly() ? substr((string) $sale_date, 0, 7) : null;
+  }
+
+  public function canEditSaleDate($sale_date) {
+    $month = $this->editableSaleMonth($sale_date);
+    return $month === null || $month === date('Y-m');
+  }
+
+  // Called inside the sale update transaction so the stored date cannot change during the check.
+  public function canUpdateSale($sale_id, $new_date) {
+    if (!$this->currentMonthSaleEditsOnly()) {
+      return true;
+    }
+    $sale = $this->db->query(
+      "SELECT sale_date FROM tbl_sales
+       WHERE id = ? AND company_id = ? AND outlet_id = ? AND del_status = 'Live'
+       FOR UPDATE",
+      [$sale_id, $this->session->userdata('company_id'), $this->session->userdata('outlet_id')]
+    )->row();
+    return $sale && $this->canEditSaleDate($sale->sale_date)
+      && ($new_date === null || $this->canEditSaleDate($new_date));
+  }
+
   /**
    * getSaleList
    * @access public

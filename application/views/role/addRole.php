@@ -90,22 +90,16 @@
                                         </label>
                                         <?php
                                         foreach($value->functions as $keys_f=>$value_f) {
-                                            $checked = '';
-                                            $access_id_ = $value_f->id;
-                                            if (isset($selected_modules_arr)):
-                                                foreach ($selected_modules_arr as $uma) {
-                                                    if (in_array($access_id_, $selected_modules_arr)) {
-                                                        $checked = 'checked';
-                                                    } else {
-                                                        $checked = '';
-                                                    }
-                                                }
-                                            endif;
+                                            $module_class = str_replace(' ', '_', $value->module_name);
+                                            $bulk_classes = $value_f->function_name === 'limit_sale_edits_to_current_month'
+                                                ? '' : 'checkbox_user child_class child_'.$module_class;
+                                            $access_value = $value->id.'|'.$value_f->id;
+                                            $selected = in_array($value_f->id, $selected_modules_arr ?? []);
                                             ?>
 
                                             <div class="">
                                                 <label class="container"><?=$value_f->label_name?>
-                                                    <input type="checkbox" <?=$checked?> class="checkbox_user child_class child_<?php echo str_replace(' ', '_', $value->module_name)?>" data-parent_name="<?php echo str_replace(' ', '_', $value->module_name)?>" value="<?=$value->id?>|<?=$value_f->id?>" name="access_id[]">
+                                                    <input type="checkbox" name="access_id[]" value="<?=$access_value?>" class="<?=$bulk_classes?>" data-parent_name="<?=$module_class?>" <?=set_checkbox('access_id', $access_value, $selected)?>>
                                                     <span class="checkmark"></span>
                                                 </label>
                                             </div>

@@ -72,6 +72,10 @@ $(function () {
     let select = $("#select").val();
     let customer = $("#customer").val();
     let edit_mode = $("#old_sale_id").val();
+    const recentSaleEditButton = $('#last_ten_sales_edit_buttons');
+    let currentMonthSaleEditsOnly = recentSaleEditButton.attr('data-current-month-only') === '1';
+    const businessDate = new Intl.DateTimeFormat('sv-SE', {timeZone: recentSaleEditButton.attr('data-time-zone')});
+    const localDisplayDate = new Intl.DateTimeFormat();
     let session_uer_id = $("#session_uer_id").val();
     let role = $("#role").val();
     let grocery_experience = $("#grocery_experience").val();
@@ -1244,6 +1248,7 @@ $(function () {
         $('.single_last_ten_sale').attr('data-selected', 'unselected');
         $(this).attr('data-selected', 'selected');
         $(this).css('background-color', '#cfcfcf');
+        recentSaleEditButton.toggle(canEditSaleMonth($(this).attr('data-edit-month')));
         if(is_offline_system == '1'){
             let sale_id = $(this).attr('id').substr(9);
             $.ajax({
@@ -4242,8 +4247,113 @@ $(function () {
         maxDate: '0'
     });
 
-    // Code optimize by Azhar ** Final **
+    function canEditSaleMonth(month) {
+        return month == null || month === businessDate.format(new Date()).slice(0, 7);
+    }
+
+    function editMonthAttribute(month) {
+        if (month == null) return '';
+        return `data-edit-month="${/^\d{4}-\d{2}$/.test(month) ? month : ''}"`;
+    }
+
+    function offlineSaleDate(record, order = JSON.parse(record.order)) {
+        const invoiceDate = order.sale_date || record.sale_date || '';
+        if (/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)) return invoiceDate;
+
+        // Older offline sales only saved the browser's localized display date.
+        const digits = Array.from({length: 10}, (_, digit) => digit.toLocaleString());
+        const parts = localDisplayDate.formatToParts(new Date()).filter(part => ['year', 'month', 'day'].includes(part.type));
+        function calendarDateKey(displayDate) {
+            const latinDate = Array.from(displayDate, char => digits.includes(char) ? digits.indexOf(char) : char).join('');
+            const values = latinDate.match(/\d+/g);
+            if (!values || values.length !== 3 || parts.length !== 3) return '';
+            const fields = Object.fromEntries(parts.map((part, index) => [part.type, values[index]]));
+            return [fields.year.padStart(4, '0'), fields.month.padStart(2, '0'), fields.day.padStart(2, '0')].join('-');
+        }
+        const key = calendarDateKey(invoiceDate);
+        if (!key) return '';
+        if (localDisplayDate.resolvedOptions().calendar === 'gregory') {
+            const iso = key;
+            const candidate = new Date(iso + 'T12:00:00');
+            return Number.isFinite(candidate.getTime()) && localDisplayDate.format(candidate) === invoiceDate ? iso : '';
+        }
+
+        // Locate the Gregorian day that produces the saved date in the browser's calendar.
+        const dayLength = 86400000;
+        let first = Date.UTC(1000, 0, 1) / dayLength;
+        let last = Date.UTC(9999, 11, 31) / dayLength;
+        while (first <= last) {
+            const middle = Math.floor((first + last) / 2);
+            const day = new Date((middle + 0.5) * dayLength);
+            const display = localDisplayDate.format(day);
+            if (display === invoiceDate) return day.toLocaleDateString('sv-SE');
+            if (calendarDateKey(display) < key) first = middle + 1;
+            else last = middle - 1;
+        }
+        return '';
+    }
+
+    function saveOfflineSale(record, oldSaleId, originalDate) {
+        const order = JSON.parse(record.order);
+        return new Promise((resolve, reject) => {
+            const request = indexedDB.open('off_pos', 2);
+            request.onupgradeneeded = () => {
+                if (!request.result.objectStoreNames.contains('sales')) {
+                    request.result.createObjectStore('sales', {keyPath: 'id', autoIncrement: true});
+                }
+            };
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+                const db = request.result;
+                const transaction = db.transaction('sales', 'readwrite');
+                const store = transaction.objectStore('sales');
+                transaction.oncomplete = () => {
+                    db.close();
+                    resolve();
+                };
+                transaction.onabort = () => {
+                    db.close();
+                    reject(transaction.error || new Error(no_access));
+                };
+
+                function writeSale(previous) {
+                    if (previous) {
+                        const previousOrder = JSON.parse(previous.order);
+                        originalDate = offlineSaleDate(previous, previousOrder);
+                        order.sale_id = previousOrder.sale_id;
+                        record.id = previous.id;
+                    }
+                    if (currentMonthSaleEditsOnly && (previous || order.sale_id)) {
+                        const invoiceMonth = (order.sale_date || originalDate).slice(0, 7);
+                        if (!canEditSaleMonth(originalDate.slice(0, 7)) || !canEditSaleMonth(invoiceMonth)) {
+                            transaction.abort();
+                            return;
+                        }
+                    }
+                    order.sale_date = order.sale_date || originalDate || businessDate.format(new Date());
+                    record.order = JSON.stringify(order);
+                    record.sale_date = localDisplayDate.format(new Date(order.sale_date + 'T12:00:00'));
+                    store.put(record);
+                }
+
+                if (oldSaleId) {
+                    const lookup = store.get(Number(oldSaleId));
+                    lookup.onsuccess = () => {
+                        if (lookup.result) {
+                            writeSale(lookup.result);
+                        } else {
+                            transaction.abort();
+                        }
+                    };
+                } else {
+                    writeSale(null);
+                }
+            };
+        });
+    }
+
     function getLastSale(date_c, customer_c, invoice_c, status) {
+        recentSaleEditButton.toggle(!currentMonthSaleEditsOnly);
         if(is_offline_system == '1'){
             $.ajax({
                 url: base_url + "Sale/get_last_10_sales_ajax",
@@ -4255,8 +4365,9 @@ $(function () {
                     if (orders.length === 0) {
                         last_10_orders += `<div class="op_center op_padding_10">There is no sale found</div>`;
                     } else {
+                        currentMonthSaleEditsOnly = orders[0].editable_month != null;
                         for (let key in orders) {
-                            last_10_orders += `<div class="single_last_ten_sale fix" id="last_ten_${orders[key].id}" data-selected="unselected">
+                            last_10_orders += `<div class="single_last_ten_sale fix" id="last_ten_${orders[key].id}" data-selected="unselected" ${editMonthAttribute(orders[key].editable_month)}>
                                 <div class="first_column column fix">${orders[key].sale_no}</div>
                                 <div class="second_column column fix">${orders[key].customer_name}</div>
                                 <div class="third_column column fix">${opDateFormat(orders[key].sale_date) + ' ' + orders[key].order_time}</div>
@@ -4265,6 +4376,7 @@ $(function () {
                     }
                     $(".last_ten_sales_holder .hold_list_holder .detail_holder ").empty();
                     $(".last_ten_sales_holder .hold_list_holder .detail_holder ").prepend(last_10_orders);
+                    recentSaleEditButton.toggle(!currentMonthSaleEditsOnly);
                 }
             });
         }else{
@@ -4286,7 +4398,8 @@ $(function () {
                             last_10_orders += `<div class="op_center op_padding_10">There is no sale found</div>`;
                         }
                         allRecords.forEach(record => {
-                            last_10_orders += `<div class="single_last_ten_sale fix" id="last_ten_${record.id}" data-selected="unselected">
+                            const editMonth = currentMonthSaleEditsOnly ? offlineSaleDate(record).slice(0, 7) : null;
+                            last_10_orders += `<div class="single_last_ten_sale fix" id="last_ten_${record.id}" data-selected="unselected" ${editMonthAttribute(editMonth)}>
                                 <div class="first_column column fix">${record.sale_no}</div>
                                 <div class="second_column column fix">${record.customer_name}</div>
                                 <div class="third_column column fix">${record.sale_date + ' ' + record.sale_time}</div>
@@ -5224,8 +5337,13 @@ $(function () {
 
     // Code optimize by Azhar ** Final **
     $(document).on('click', '#last_ten_sales_edit_buttons', function () {
-        if ($('.single_last_ten_sale[data-selected=selected]').length > 0) {
-            let sale_id = $('.single_last_ten_sale[data-selected=selected]').attr('id').substr(9);
+        const selectedSale = $('.single_last_ten_sale[data-selected=selected]');
+        if (selectedSale.length > 0) {
+            if (!canEditSaleMonth(selectedSale.attr('data-edit-month'))) {
+                recentSaleEditButton.hide();
+                return;
+            }
+            let sale_id = selectedSale.attr('id').substr(9);
             if(is_offline_system == '1'){
                 open(base_url +"Sale/edit_sale/" + bin2hex(sale_id),"_self");
             }else{
@@ -5253,15 +5371,15 @@ $(function () {
             getRequest.onsuccess = function(event) {
                 const recentSale = event.target.result;
                 if (recentSale) {
-                    let find_this_item = '';
-                    recentSale.forEach(record => {
-                        if(record.id == parseInt(sale_id)){
-                            find_this_item = record;
-                            $('#offline_edit_sale').val(sale_id);
-                            $('#offline_edit_sale_no').val(record.sale_no);
-                            return
-                        }
-                    });
+                    const find_this_item = recentSale.find(record => record.id == sale_id);
+                    if (!find_this_item) return;
+                    const invoiceDate = offlineSaleDate(find_this_item);
+                    if (currentMonthSaleEditsOnly && !canEditSaleMonth(invoiceDate.slice(0, 7))) {
+                        recentSaleEditButton.hide();
+                        return;
+                    }
+                    $('#offline_edit_sale').val(sale_id);
+                    $('#offline_edit_sale_no').val(find_this_item.sale_no);
                     let single_item = JSON.parse(find_this_item.order);
 
                     let itemCount = 0;
@@ -5556,7 +5674,7 @@ $(function () {
                 $.when(addSaleFirst()).done(function (res1) {
 
                 });
-                function addSaleFirst() {
+                async function addSaleFirst() {
                     let order_object = $("#order_object").val();
                     let sale_id = 0;
                     if ($('.order_table_holder .order_holder').length > 0) {
@@ -5608,96 +5726,63 @@ $(function () {
                             nextSaleNo = getNextSaleNo(currentSaleNo);
                         }
 
-                        // ############ Index DB ############
-                        let db;
-                        const request = indexedDB.open("off_pos", 2);  // Changed from 1 to 2
-                        request.onupgradeneeded = function(event) {
-                            db = event.target.result;  // Use 'db' consistently
-                            if (!db.objectStoreNames.contains("sales")) {  // Check if store already exists
-                                db.createObjectStore("sales", { keyPath: "id", autoIncrement: true }); 
-                                console.log("Object store 'sales' created");
-                            }
+                        const offlineSale = {
+                            is_online: is_offline_system,
+                            order: order_object,
+                            due_date: due_date,
+                            customer_name: selected_customer_name,
+                            customer_phone_number: customer_phone_number,
+                            sale_id: sale_id,
+                            sale_no: nextSaleNo,
+                            csrf_offpos: csrf_value_,
+                            account_type: account_type,
+                            p_note: p_note,
+                            check_no: check_no,
+                            check_issue_date: check_issue_date,
+                            check_expiry_date: check_expiry_date,
+                            card_holder_name: card_holder_name,
+                            card_holding_number: card_holding_number,
+                            mobile_no: mobile_no,
+                            transaction_no: transaction_no,
+                            paypal_email: paypal_email,
+                            stripe_email: stripe_email,
+                            send_invoice_email: send_invoice_email,
+                            send_invoice_sms: send_invoice_sms,
+                            send_invoice_whatsapp: send_invoice_whatsapp,
+                            note: note,
+                            charge_type: charge_type,
+                            sub_total_discount_finalize: sub_total_discount_finalize,
+                            paymentAccountDetails: paymentAccountDetails,
+                            is_multi_currency: is_multi_currency,
+                            multi_currency: multi_currency,
+                            multi_currency_rate: multi_currency_rate,
+                            multi_currency_amount: multi_currency_amount,
+                            payment_object: payment_object,
+                            account_note: account_note,
+                            finalize_previous_due: finalize_previous_due,
+                            payment_method_type: payment_method_type,
+                            paid_amount: paid_amount,
+                            voucher: voucher,
+                            due_amount: finalize_total_due,
+                            given_amount: given_amount,
+                            change_amount: change_amount_div_,
+                            tip_amount: tip_amount,
+                            sale_time: sale_time
                         };
-
-                        request.onsuccess = function(event) {
-                            db = event.target.result;
-                            // Now that the database is opened, create a transaction and add data
-                            const transaction = db.transaction(["sales"], "readwrite");
-                            const objectStore = transaction.objectStore("sales");  
-                            let oData = {
-                                is_online: is_offline_system,
-                                order: order_object,
-                                due_date: due_date,
-                                customer_name: selected_customer_name,
-                                customer_phone_number: customer_phone_number,
-                                sale_id: sale_id,
-                                sale_no: nextSaleNo,
-                                csrf_offpos: csrf_value_,
-                                account_type: account_type,
-                                p_note: p_note,
-                                check_no: check_no,
-                                check_issue_date: check_issue_date,
-                                check_expiry_date: check_expiry_date,
-                                card_holder_name: card_holder_name,
-                                card_holding_number: card_holding_number,
-                                mobile_no: mobile_no,
-                                transaction_no: transaction_no,
-                                paypal_email: paypal_email,
-                                stripe_email: stripe_email,
-                                send_invoice_email: send_invoice_email,
-                                send_invoice_sms: send_invoice_sms,
-                                send_invoice_whatsapp: send_invoice_whatsapp,
-                                note: note,
-                                charge_type: charge_type,
-                                sub_total_discount_finalize: sub_total_discount_finalize,
-                                paymentAccountDetails: paymentAccountDetails,
-                                is_multi_currency: is_multi_currency,
-                                multi_currency: multi_currency,
-                                multi_currency_rate: multi_currency_rate,
-                                multi_currency_amount: multi_currency_amount,
-                                payment_object: payment_object,
-                                account_note: account_note,
-                                finalize_previous_due: finalize_previous_due,
-                                payment_method_type: payment_method_type,
-                                paid_amount: paid_amount,
-                                voucher:voucher,
-                                due_amount: finalize_total_due,
-                                given_amount: given_amount,
-                                change_amount: change_amount_div_,
-                                tip_amount: tip_amount,
-                                sale_date: sale_date,
-                                sale_time: sale_time,
-                                
-                            };
-
-                            // Add or update data based on old_sale_id
-                            let requestAdd;
-                            if(old_sale_id) {
-                                // If old_sale_id exists, update existing record
-                                oData.id = parseInt(old_sale_id); // Add id for updating
-                                requestAdd = objectStore.put(oData);
-                            } else {
-                                // If no old_sale_id, add new record
-                                requestAdd = objectStore.add(oData);
-                            }
-
-                            requestAdd.onsuccess = function(event) {
-                                console.log(old_sale_id ? "Data updated successfully" : "Data added successfully");
-                                $(cThis).attr('disabled', false);
-                                $('#last_sale_no').val('').val(nextSaleNo);
-                                if(invoice_print == 'web_browser'){
-                                    printOfflineInvoice(oData);
-                                }
-                            };
-
-                            requestAdd.onerror = function(event) {
-                                console.log("Error " + (old_sale_id ? "updating" : "adding") + " data:", event);
-                            };
-                        };
-
-                        request.onerror = function(event) {
-                            console.log("Error opening database:", event);
-                        };
+                        try {
+                            await saveOfflineSale(offlineSale, old_sale_id, $('#old_sale_id').attr('data-sale-date') || '');
+                        } catch (error) {
+                            $('.loader1').slideUp('500');
+                            $(cThis).prop('disabled', false);
+                            toastr.error(error.message);
+                            return;
+                        }
+                        $(cThis).prop('disabled', false);
+                        $('#offline_edit_sale, #offline_edit_sale_no').val('');
+                        $('#last_sale_no').val(nextSaleNo);
+                        if (invoice_print == 'web_browser') {
+                            printOfflineInvoice(offlineSale);
+                        }
 
                         let parseSaleItem = JSON.parse(order_object);
                         let needItemsInfoRemove = parseSaleItem.items.map(item => ({
@@ -5859,8 +5944,10 @@ $(function () {
                                 }
                                 toastr[response.status](response.message, toastr_title);
                             }, 
-                            error: function () {
-                                toastr['error']("Something went wrong! Sale Process is not complete!", 'Error');
+                            error: function (xhr) {
+                                $('.loader1').slideUp('500');
+                                $(cThis).attr('disabled', false);
+                                toastr.error(xhr.responseJSON?.message || "Something went wrong! Sale Process is not complete!", 'Error');
                             }
                         });
                     }
@@ -6956,29 +7043,32 @@ $(function () {
             request.onsuccess = function(event) {
                 const db = event.target.result;
                 // Create a transaction on the 'sales' object store
-                const transaction = db.transaction(["sales"], "readonly");
+                const transaction = db.transaction(["sales"], "readwrite");
                 const objectStore = transaction.objectStore("sales");
                 // Use getAll to fetch all records
                 const getAllRequest = objectStore.getAll();
                 getAllRequest.onsuccess = function(event) {
                     const allRecords = event.target.result; // Contains all the records in 'sales' store
                     if (allRecords.length > 0) {
-                        let completedRequests = 0; // To track completed AJAX requests
-                        const totalRequests = allRecords.length;
                         allRecords.forEach(record => {
+                            const order = JSON.parse(record.order);
+                            if (!order.sale_id && !order.sale_date) {
+                                order.sale_date = offlineSaleDate(record, order);
+                                record.order = JSON.stringify(order);
+                            }
                             $.ajax({
                                 type: "POST",
                                 url: base_url + "Sale/add_sale_by_ajax",
                                 data: record,
+                                dataType: 'json',
                                 async: false,
                                 success: function(response) {
-                                    completedRequests++;
-                                    // If all AJAX requests are done, clear the 'sales' object store
-                                    if (completedRequests === totalRequests) {
-                                        clearSalesData(db);
+                                    if (response.sales_id && response.status !== 'error') {
+                                        objectStore.delete(record.id);
                                     }
                                 },
                                 error: function(xhr, status, error) {
+                                    if (xhr.status === 403) toastr.error(no_access);
                                     console.log("Error sending AJAX request:", error);
                                 }
                             });
@@ -7051,18 +7141,6 @@ $(function () {
         }
     }
 
-    function clearSalesData(db) {
-        const transaction = db.transaction(["sales"], "readwrite");
-        const objectStore = transaction.objectStore("sales");
-        // Clear all records in the 'sales' object store
-        const clearRequest = objectStore.clear();
-        clearRequest.onsuccess = function(event) {
-            console.log("All sales data deleted successfully.");
-        };
-        clearRequest.onerror = function(event) {
-            console.log("Error clearing sales data:", event);
-        };
-    }
     function clearHoldSalesData(db) {
         const transaction = db.transaction(["draft_sales"], "readwrite");
         const objectStore = transaction.objectStore("draft_sales");

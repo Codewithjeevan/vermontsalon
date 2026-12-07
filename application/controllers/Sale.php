@@ -486,6 +486,10 @@ class Sale extends Cl_Controller {
         $data['close_time'] = date('H:i:s');
         $this->db->trans_begin();
         if($sale_old_id > 0){
+            if (!$this->Sale_model->canUpdateSale($sale_old_id, $data['sale_date'] ?? null)) {
+                $this->db->trans_rollback();
+                return $this->saleEditDenied();
+            }
             $this->db->where('id', $sale_old_id);
             $this->db->update('tbl_sales', $data);
             $this->db->delete('tbl_sales_details', array('sales_id' => $sale_old_id));
@@ -879,6 +883,13 @@ class Sale extends Cl_Controller {
      */
     public function edit_sale($id){
         $id = hex2bin($id);
+        $sale = $this->Common_model->getSaleById($id);
+        if (!$sale) {
+            show_404();
+        }
+        if (!$this->Sale_model->canEditSaleDate($sale->sale_date)) {
+            show_error(lang('no_access'), 403);
+        }
         $company_id = $this->session->userdata('company_id');
         $data = array();
         $data['categories'] = $this->Sale_model->getItemCategories($company_id, 'tbl_item_categories');
@@ -905,7 +916,7 @@ class Sale extends Cl_Controller {
         $data['groups'] = $this->Common_model->getAllByCompanyIdForDropdown($company_id, 'tbl_customer_groups');
         $data['autoCode'] = $this->Master_model->generateItemCode();
         $data['sale_id'] = $this->custom->encrypt_decrypt($id, 'encrypt');
-        $data['sale_item'] = $this->Common_model->getSaleById($id);
+        $data['sale_item'] = $sale;
         $data['sale_item_details'] = $this->Common_model->getSaleDetailsBySaleById($id);
         $data['payment_methods'] = $this->Sale_model->getAllPaymentMethodsForPOS();
         $this->load->view('sale/POS/main_screen', $data);
@@ -1304,6 +1315,11 @@ class Sale extends Cl_Controller {
             $sub_array[] = @$value->seller_names ? $value->seller_names : 'N/A';
             $sub_array[] = $value->full_name;
             // $sub_array[] = dateFormat($value->added_date);
+            $edit_html = '';
+            if ($this->Sale_model->canEditSaleDate($value->sale_date)) {
+                $edit_html = '<a class="btn btn-warning edit_sale" href="'.base_url().'Sale/edit_sale/'.bin2hex($value->id).'/" sale_id="'.$value->id.'" data-bs-toggle="tooltip" data-bs-placement="top"
+                    data-bs-original-title="'.lang('Edit_Sale').'"><i class="far fa-edit"></i></a>';
+            }
             $sub_array[] =  '
             <div class="btn_group_wrap">
                 <a class="btn btn-deep-purple view_challan" href="javascript:void(0)" sale_id="'. $this->custom->encrypt_decrypt($value->id, 'encrypt') .'" data-bs-toggle="tooltip" data-bs-placement="top"
@@ -1318,10 +1334,7 @@ class Sale extends Cl_Controller {
                 data-bs-original-title="'. lang('download_invoice') .'">
                     <i class="fas fa-download"></i>
                 </a>
-                <a class="btn btn-warning edit_sale" href="'.base_url().'Sale/edit_sale/'.bin2hex($value->id).'/" sale_id="'.$value->id.'"  data-bs-toggle="tooltip" data-bs-placement="top"
-                data-bs-original-title="'. lang('Edit_Sale') .'">
-                    <i class="far fa-edit"></i>
-                </a>
+                '.$edit_html.'
                 '.$html.'
             </div>';
             $data[] = $sub_array;
@@ -2176,6 +2189,9 @@ class Sale extends Cl_Controller {
     public function get_last_10_sales_ajax(){
         $outlet_id = $this->session->userdata('outlet_id');
         $sales_information = $this->Sale_model->getLastTenSalesByOutletAndUserId($outlet_id);
+        foreach ($sales_information as $sale) {
+            $sale->editable_month = $this->Sale_model->editableSaleMonth($sale->sale_date);
+        }
         echo json_encode($sales_information);
     }
 
@@ -2314,8 +2330,19 @@ class Sale extends Cl_Controller {
             'order_time' => date("H:i:s"),
             'date_time' => date('Y-m-d H:i:s',strtotime($change_date.' '.date("H:i:s")))
         );
+        $this->db->trans_start();
+        if (!$this->Sale_model->canUpdateSale($sale_id, $changes['sale_date'])) {
+            $this->db->trans_rollback();
+            return $this->saleEditDenied();
+        }
         $this->db->where('id', $sale_id);
         $this->db->update('tbl_sales', $changes);
+        $this->db->trans_complete();
+    }
+
+    private function saleEditDenied() {
+        return $this->output->set_status_header(403)->set_content_type('application/json')
+            ->set_output(json_encode(['status' => 'error', 'message' => lang('no_access')]));
     }
 
 
