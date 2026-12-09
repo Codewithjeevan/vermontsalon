@@ -52,8 +52,14 @@ class Report extends Cl_Controller {
             $function = "register_report";
         }elseif($segment_1=="Report" && $segment_2 == "customerDueReceiveReport"){
             $function = "customer_receive_report";
-        }elseif($segment_1=="Report" && $segment_2 == "dailySummaryReport" || $segment_1=="Report" && $segment_2 == "summarySalesReport" || $segment_2 == "therapistReport" || $segment_1=="Report" && $segment_2 == "printDailySummaryReport" || $segment_2 == "summarySalesPackageReport" || $segment_2 == "summarySalesWithPackageReport" || $segment_2 == "combinedSummaryReport"){
+        }elseif($segment_1=="Report" && $segment_2 == "dailySummaryReport" || $segment_1=="Report" && $segment_2 == "summarySalesReport" || $segment_2 == "therapistReport" || $segment_1=="Report" && $segment_2 == "printDailySummaryReport"){
             $function = "daily_summary_report";
+        }elseif($segment_2 == "summarySalesPackageReport"){
+            $function = "summary_sales_package_report";
+        }elseif($segment_2 == "summarySalesWithPackageReport"){
+            $function = "all_summary_sales_report";
+        }elseif($segment_2 == "combinedSummaryReport"){
+            $function = "audit_sales_report";
         }elseif($segment_1=="Report" && $segment_2 == "saleReport" || $segment_2 == 'dueSaleReport'){
             $function = "sale_report";
         }elseif($segment_1=="Report" && $segment_2 == "serviceSaleReport"){

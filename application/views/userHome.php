@@ -542,7 +542,7 @@
                                             <?php echo lang('list_sale'); ?>
                                         </a>
                                     </li>
-                                    <li data-access="list-138" class="menu_assign_class" module-is-hide="Sale-YES">
+                                    <li data-access="package_list-138" class="menu_assign_class" module-is-hide="Sale-YES">
                                         <a class="child-menu" href="<?php echo base_url(); ?>Sale/package">
                                             <?php echo lang('list').' '.lang('package'); ?>
                                         </a>
@@ -876,17 +876,17 @@
                                             <?php echo lang('summary_sales_report'); ?>
                                         </a>
                                     </li>
-                                    <li data-access="summary_sales_report-249" class="menu_assign_class " module-is-hide="PackageSummary Sales Report-YES">
+                                    <li data-access="summary_sales_package_report-249" class="menu_assign_class " module-is-hide="PackageSummary Sales Report-YES">
                                         <a class="child-menu " href="<?php echo base_url(); ?>Report/summarySalesPackageReport">
                                             <?php echo lang('summary_sales_package_report'); ?>
                                         </a>
                                     </li>
-                                    <li data-access="summary_sales_report-249" class="menu_assign_class " module-is-hide="PackageSummary Sales Report-YES">
+                                    <li data-access="all_summary_sales_report-249" class="menu_assign_class " module-is-hide="PackageSummary Sales Report-YES">
                                         <a class="child-menu " href="<?php echo base_url(); ?>Report/summarySalesWithPackageReport">
                                             <?php echo lang('all_summary_sales_report'); ?>
                                         </a>
                                     </li>
-                                    <li data-access="summary_sales_report-249" class="menu_assign_class " module-is-hide="PackageSummary Sales Report-YES">
+                                    <li data-access="audit_sales_report-249" class="menu_assign_class " module-is-hide="PackageSummary Sales Report-YES">
                                         <a class="child-menu " href="<?php echo base_url(); ?>Report/combinedSummaryReport">
                                             <?php echo lang('audit_sales_report'); ?>
                                         </a>
